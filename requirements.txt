@@ -1,10 +1,7 @@
-Django==2.1.11
-google-api-core==1.5.0
-google-auth==1.5.1
-google-cloud-core==0.28.1
-google-cloud-storage==1.13.0
-google-cloud-vision==0.34.0
-google-resumable-media==0.3.1
-googleapis-common-protos==1.5.3
-urllib3==1.23
-
+Django>=5.1,<6.0
+google-cloud-vision>=3.7,<4.0
+google-cloud-storage>=2.18,<4.0
+pillow>=10.4,<12.0
+python-dotenv>=1.0,<2.0
+pytesseract>=0.3.10,<1.0
+gunicorn>=23.0,<24.0

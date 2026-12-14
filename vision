@@ -1,87 +1,107 @@
-import io
+#!/usr/bin/env python3
+"""Command-line utility for Code on Paper (img2txt).
+
+Examples:
+    python3 vision path/to/handwritten_code.jpg
+    python3 vision path/to/handwritten_code.jpg --output extracted.txt --backend auto
+    python3 vision --gcs-bucket my-bucket --source-blob images/code.jpg --output-blob text.txt
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+import tempfile
+from pathlib import Path
+
+try:
+    from dotenv import load_dotenv
+except ImportError:
+    load_dotenv = None
+
+if load_dotenv is not None:
+    load_dotenv(Path(__file__).resolve().parent / ".env")
+
+from img2txt.ocr import (  # noqa: E402
+    ImageValidationError,
+    OCRConfigurationError,
+    OCRProcessingError,
+    download_blob,
+    extract_text_from_file,
+    upload_blob,
+)
 
 
-from google.cloud import storage
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="vision",
+        description="Code on Paper CLI — extract handwritten code from an image via Vision/OCR.",
+    )
+    parser.add_argument(
+        "image",
+        nargs="?",
+        help="Path to a local image file to transcribe.",
+    )
+    parser.add_argument(
+        "-o",
+        "--output",
+        help="Optional path to write the extracted text.",
+    )
+    parser.add_argument(
+        "--backend",
+        choices=["auto", "google_vision", "tesseract"],
+        default=None,
+        help="OCR backend to use (defaults to OCR_BACKEND env var or 'auto').",
+    )
+    parser.add_argument(
+        "--gcs-bucket",
+        help="Optional Google Cloud Storage bucket for downloading/uploading blobs.",
+    )
+    parser.add_argument(
+        "--source-blob",
+        default="images/a.jpg",
+        help="Source blob name in GCS when --gcs-bucket is specified.",
+    )
+    parser.add_argument(
+        "--output-blob",
+        default="text.txt",
+        help="Destination text blob name in GCS when --gcs-bucket is specified.",
+    )
+    return parser.parse_args(argv)
 
-from google.cloud import vision_v1 as vision
-from google.cloud.vision import types
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+
+    if not args.image and not args.gcs_bucket:
+        print(
+            "Error: provide a local image path or --gcs-bucket. Run with --help for usage.",
+            file=sys.stderr,
+        )
+        return 2
+
+    try:
+        if args.gcs_bucket:
+            with tempfile.TemporaryDirectory(prefix="img2txt_cli_") as tmp_dir:
+                tmp_path = Path(tmp_dir)
+                local_img = tmp_path / (Path(args.source_blob).name or "input.jpg")
+                local_txt = tmp_path / "output.txt"
+                download_blob(args.gcs_bucket, args.source_blob, local_img)
+                result = extract_text_from_file(local_img, backend=args.backend)
+                local_txt.write_text(result.text, encoding="utf-8")
+                upload_blob(args.gcs_bucket, local_txt, args.output_blob)
+        else:
+            result = extract_text_from_file(args.image, backend=args.backend)
+    except (ImageValidationError, OCRConfigurationError, OCRProcessingError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    if args.output:
+        Path(args.output).write_text(result.text, encoding="utf-8")
+
+    print(result.text)
+    return 0
 
 
-
-def download_blob(bucket_name, source_blob_name, destination_file_name):
-    """Downloads a blob from the bucket."""
-    storage_client = storage.Client()
-    bucket = storage_client.get_bucket(bucket_name)
-    blob = bucket.blob(source_blob_name)
-
-    blob.download_to_filename(destination_file_name)
-
-    print('Blob {} downloaded to {}.'.format(
-        source_blob_name,
-        destination_file_name))
-
-
-
-
-def detect_handwritten_ocr(path):
-    client = vision.ImageAnnotatorClient()
-    file_name ='a.jpg'
-    with io.open(file_name, 'rb') as image_file:
-        content = image_file.read()
-    image = types.Image(content=content)
-    response = client.label_detection(image=image)
-    labels = response.label_annotations
-
-    with io.open(path, 'rb') as image_file:
-        content = image_file.read()
-
-    image = vision.types.Image(content=content)
-
-    image_context = vision.types.ImageContext(
-        language_hints=['en-t-i0-handwrit'])
-
-    response = client.document_text_detection(image=image,
-                                              image_context=image_context)
-
-    print('Full Text: {}'.format(response.full_text_annotation.text))
-    with open('text.txt','w') as f:
-        f.write(response.full_text_annotation.text)
-    for page in response.full_text_annotation.pages:
-        for block in page.blocks:
-            print('\nBlock confidence: {}\n'.format(block.confidence))
-
-            for paragraph in block.paragraphs:
-                print('Paragraph confidence: {}'.format(
-                    paragraph.confidence))
-
-                for word in paragraph.words:
-                    word_text = ''.join([
-                        symbol.text for symbol in word.symbols
-                    ])
-                    print('Word text: {} (confidence: {})'.format(
-                        word_text, word.confidence))
-
-                    for symbol in word.symbols:
-                        print('\tSymbol: {} (confidence: {})'.format(
-                            symbol.text, symbol.confidence))
-
-def upload_blob(bucket_name, source_file_name, destination_blob_name):
-    """Uploads a file to the bucket."""
-    storage_client = storage.Client()
-    bucket = storage_client.get_bucket(bucket_name)
-    blob = bucket.blob(destination_blob_name)
-
-    blob.upload_from_filename(source_file_name)
-
-if __name__=="__main__":
-    bucket_name='scic-8bdc2.appspot.com'
-    source_blob_name='images/a.jpg'
-    destination_file_name='a.jpg'
-    source_txt='text.txt'
-    destination_blob_txt='text.txt'
-    download_blob(bucket_name, source_blob_name, destination_file_name)
-    detect_handwritten_ocr("a.jpg")
-    upload_blob(bucket_name, source_txt, destination_blob_txt)
-
-    
-    
+if __name__ == "__main__":
+    raise SystemExit(main())

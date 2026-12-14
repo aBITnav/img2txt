@@ -1,0 +1,47 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+.venv/
+venv/
+ENV/
+env/
+
+# Django / SQLite / static & media artifacts
+db.sqlite3
+db.sqlite3-journal
+*.sqlite3
+local_settings.py
+staticfiles/
+media/
+*.log
+
+# Environment & credentials — NEVER commit secrets
+.env
+.env.*
+!.env.example
+key.json
+*credentials*.json
+*service-account*.json
+*.pem
+*.key
+
+# Testing & coverage
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Distribution / packaging
+build/
+dist/
+*.egg-info/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
